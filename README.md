@@ -1,43 +1,123 @@
-# F1 AI Driver Coach
+<p align="center">
+  <img src="assets/logo.png" alt="F1 AI Driver Coach Logo" width="520" />
+</p>
 
-A real-time F1 race engineer & telemetry coaching pit-wall app. It ingests live F1 23 / F1 24 UDP telemetry on port `20777` and automatically switches to **Demo Mode** (1x-speed 2023 Austrian GP Verstappen telemetry) when no game is connected.
+<h1 align="center">F1 AI Driver Coach</h1>
 
-## Features
-
-- **20Hz Live Telemetry & WebSockets**: Streams Speed, Throttle, Brake, Steering, Gear, RPM, DRS, Lap/Sector times, and X/Y track coordinates over `ws://localhost:8000/ws/telemetry`.
-- **Reference Lap & Corner Metrics**: Automatically saves Lap 1 as the Reference Lap, computes live delta (`+0.245` / `-0.120`), and tracks braking point, entry speed, minimum corner speed, throttle application point, and exit speed for every corner.
-- **Deterministic Rules + LLM Race Engineer**: Detects late braking, early braking, corner coasting, wheelspin throttle, slow corner exits, and racing-line deviations (>8m) using deterministic physics rules, then phrases urgent `<12`-word radio callouts via OpenAI or Gemini (with a deterministic fallback when no API key is configured and an 8s voice cooldown).
-- **Live Pit-Wall Dashboard + `/history`**: Track map with grey reference line & live car dot, live speed/gear/RPM/throttle/brake bars, AI Coach radio feed, overlapping current vs best lap chart, post-lap report cards, and SQLite (`laps.db`) session history at `/history`.
+<p align="center">
+  <strong>Real-time F1 race engineer &amp; telemetry coaching pit-wall system</strong><br/>
+  Watches live F1 23 / F1 24 UDP telemetry (or replays 2023 Austrian GP telemetry in Demo Mode), detects driving mistakes with deterministic physics rules, and delivers urgent radio coaching.
+</p>
 
 ---
 
-## Setup
+## System Architecture
 
-### 1. Environment Variables (Optional for LLM & ElevenLabs TTS)
+<p align="center">
+  <img src="assets/system-flow.jpg" alt="F1 AI Driver Coach System Flow" width="100%" />
+</p>
 
-Copy `.env.example` to `.env` inside `F1-ai-driver-coach/` and fill in your API keys (never commit `.env`):
+---
+
+## Key Features
+
+### 1. Live Telemetry Ingestion (20Hz)
+- **F1 23 / F1 24 UDP Listener (`0.0.0.0:20777`)**: Parses Motion, Session, Lap Data, and Car Telemetry packets (`speed`, `throttle`, `brake`, `steering`, `gear`, `rpm`, `drs`, `lap_number`, `lap_time`, `sector`, `x`/`y`, `track_id`).
+- **Auto Demo Mode**: When no game is connected, automatically replays a **2023 Austrian GP (Red Bull Ring, 4,318m)** Verstappen lap profile with FastF1 support and `1x` / `2x` / `4x` playback speeds.
+- **20Hz WebSocket Feed**: Streams live frames and coaching events via `ws://localhost:8000/ws/telemetry`.
+
+### 2. Reference Lap & Corner Analysis
+- Automatically saves **Lap 1** as the **Reference Lap** (and tracks your **Best Lap**).
+- Computes live delta (`+0.245` / `-0.120`s) at every meter along the circuit.
+- Extracts per-corner telemetry: braking point distance, entry speed, minimum corner speed, throttle application point, and exit speed.
+
+### 3. Deterministic Rules + AI Race Engineer
+Mistakes are detected deterministically before phrasing so numbers are never hallucinated:
+
+| Rule | Trigger Condition | Severity |
+| :--- | :--- | :--- |
+| **Braking Too Late** | Brake `>90%` and speed still high before corner vs. reference | `Critical` |
+| **Braking Too Early** | Braking starts `>30m` earlier than reference | `Warning` |
+| **Coasting** | `0%` throttle & `0%` brake for `>0.8s` in a corner zone | `Warning` |
+| **Throttle Too Early / Wheelspin** | Throttle `>80%` while steering `>0.6` | `Critical` |
+| **Bad Exit** | Corner exit speed `5+ km/h` slower than reference | `Warning` |
+| **Inconsistent Line** | Track `X/Y` deviates `>8m` from reference at same distance | `Warning` |
+
+- **AI Radio Phrasing**: Uses **Gemini** (`GEMINI_API_KEY`) or **OpenAI** (`OPENAI_API_KEY`) to phrase urgent `<12`-word callouts (with an instant deterministic fallback if keys/quota are unavailable).
+- **Voice & Cooldown**: Enforces an **8-second** voice cooldown via browser `SpeechSynthesis` by default, or **ElevenLabs TTS** when `ELEVENLABS_API_KEY` is configured.
+
+### 4. Pit-Wall Dashboard & Session History (`/history`)
+- **Top Bar**: Current Lap, Last Lap, Best Lap, Live Delta (green/red), and controls (`Start Session`, `Demo Mode`, `1x/2x/4x` speed, `Reset Reference`, `Mute Voice`, `History`).
+- **Live Track Map**: Grey reference racing line, corner markers, glowing car trail, and moving live dot.
+- **Car Telemetry**: Speed, Gear, RPM shift LEDs, DRS status, Steering angle, Sector splits, and live Throttle/Brake bars.
+- **Overlapping Lap Chart**: Current lap vs. best lap Speed, Throttle, and Brake traces over distance.
+- **Post-Lap Report & SQLite Archive**: Displays Lap Time, Delta vs. Best, Top 3 Mistakes, and 1 positive highlight, persisted to `laps.db` and viewable at `/history`.
+
+---
+
+## Project Structure
+
+```text
+F1-ai-driver-coach/
+├── assets/
+│   ├── logo.png
+│   └── system-flow.jpg
+├── backend/
+│   ├── main.py                      # FastAPI app, REST endpoints & 20Hz WebSocket loop
+│   ├── db.py                        # SQLite persistence (laps.db)
+│   ├── telemetry/
+│   │   ├── udp_listener.py          # F1 23 / F1 24 UDP packet parser (port 20777)
+│   │   └── fastf1_replay.py         # 2023 Austrian GP Demo Mode & FastF1 loader
+│   └── coach/
+│       ├── rules.py                 # Reference lap, corner metrics & deterministic rules
+│       └── llm_coach.py             # Gemini / OpenAI radio phrasing, cooldown & ElevenLabs TTS
+├── frontend/
+│   ├── src/
+│   │   ├── App.jsx                  # Main pit-wall dashboard & voice/WS controller
+│   │   ├── components/
+│   │   │   ├── TrackMap.jsx         # Live SVG circuit map & car position
+│   │   │   ├── TelemetryBars.jsx    # Speed, Gear, RPM shift lights, Throttle & Brake bars
+│   │   │   ├── CoachFeed.jsx        # Highlighted engineer callout & last 5 radio messages
+│   │   │   ├── LapChart.jsx         # Current vs. Best lap overlapping traces
+│   │   │   └── HistoryPage.jsx      # /history past sessions & best laps view
+│   │   └── utils/
+│   │       └── demoEngine.js        # Browser 20Hz fallback for static Vercel deploys
+│   └── .env.example
+├── .env.example
+├── requirements.txt
+├── vercel.json
+└── render.yaml
+```
+
+---
+
+## Local Setup & Run
+
+### 1. Configure Environment Variables (Optional)
+Copy `.env.example` to `.env` in the project root (never commit `.env`):
 
 ```bash
 cp .env.example .env
 ```
 
-- `OPENAI_API_KEY` or `GEMINI_API_KEY`: Used to phrase urgent race engineer radio lines. If left empty, built-in deterministic race engineer callouts are used automatically.
-- `ELEVENLABS_API_KEY`: Optional. When set, voice callouts use ElevenLabs TTS; otherwise browser `SpeechSynthesis` is used by default.
+```env
+OPENAI_API_KEY=
+GEMINI_API_KEY=
+ELEVENLABS_API_KEY=
+```
 
-### 2. Install & Run Backend
-
-From the `F1-ai-driver-coach` directory:
+### 2. Start the Backend
+From `F1-ai-driver-coach/`:
 
 ```bash
 pip install -r requirements.txt
 python -m backend.main
 ```
 
-The backend runs on `http://localhost:8000` (WebSocket: `ws://localhost:8000/ws/telemetry`, UDP listener: `0.0.0.0:20777`).
+Backend runs at `http://localhost:8000` (WebSocket: `ws://localhost:8000/ws/telemetry`, UDP: `0.0.0.0:20777`).
 
-### 3. Install & Run Frontend
-
-In a second terminal from `F1-ai-driver-coach`:
+### 3. Start the Frontend
+In a second terminal from `F1-ai-driver-coach/`:
 
 ```bash
 cd frontend && npm install && npm run dev
@@ -47,36 +127,21 @@ Open `http://localhost:5173` in your browser.
 
 ---
 
-## Enabling UDP Telemetry in F1 24 (and F1 23)
+## Enabling UDP Telemetry in F1 24 / F1 23
 
-1. Launch **F1 24** (or **F1 23**) and open **Settings** -> **Telemetry Settings**.
-2. Set **UDP Telemetry** to **On**.
-3. Set **UDP Broadcast Mode** to **Off** (or On if streaming on a LAN).
-4. Set **UDP IP Address** to `127.0.0.1` (if running on the same PC) or the LAN IP of the PC running this backend.
-5. Set **UDP Port** to `20777`.
-6. Set **UDP Send Rate** to `20Hz` (or `60Hz`).
-7. Set **UDP Format** to `2024` (or `2023` for F1 23).
+1. Open **Settings** -> **Telemetry Settings** in F1 24 (or F1 23).
+2. Set **UDP Telemetry** -> **On**.
+3. Set **UDP Broadcast Mode** -> **Off** (or On for LAN).
+4. Set **UDP IP Address** -> `127.0.0.1`.
+5. Set **UDP Port** -> `20777`.
+6. Set **UDP Send Rate** -> `20Hz` (or `60Hz`).
+7. Set **UDP Format** -> `2024` (or `2023` for F1 23).
 
-Once you start driving on track, the dashboard automatically switches from **Demo Mode** to **Live UDP :20777**.
+Once on track, the dashboard automatically switches from **Demo Mode** to **Live UDP :20777**.
 
 ---
 
-## Deploying to GitHub & Vercel
+## Deployment
 
-### Why Frontend = Vercel & Backend = Render/Railway
-- **Vercel** hosts the React + Vite frontend (`vercel.json` builds `frontend/dist` and handles `/history` SPA routing).
-- Vercel Serverless Functions **cannot** keep persistent 20Hz WebSockets (`/ws/telemetry`), listen on raw UDP port `20777`, or package heavy scientific libraries (`fastf1` + `matplotlib` + `scipy` exceed Vercel's 250MB Python serverless limit).
-- Therefore:
-  - **Vercel standalone**: If you deploy just to Vercel (without setting `VITE_WS_URL`), the dashboard automatically switches to the built-in **Browser Demo Engine** so the live Vercel URL works immediately at 20Hz (`1x / 2x / 4x`) with coaching & browser voice!
-  - **Full Live Cloud Stack**: Deploy the backend on **Render** (`render.yaml` included) or **Railway**, then set `VITE_API_URL` and `VITE_WS_URL` in Vercel Project Settings -> Environment Variables (e.g., `VITE_API_URL=https://your-backend.onrender.com`, `VITE_WS_URL=wss://your-backend.onrender.com/ws/telemetry`).
-
-### Push to GitHub
-
-```bash
-git add .
-git commit -m "Initial commit: F1 AI Driver Coach"
-git branch -M main
-git remote add origin https://github.com/<YOUR_USERNAME>/F1-ai-driver-coach.git
-git push -u origin main
-```
-
+- **Vercel Standalone (Frontend + Browser Demo Engine)**: Import the repo into [vercel.com/new](https://vercel.com/new) with Root Directory `.` — [vercel.json](vercel.json) builds `frontend/dist` and handles `/history` routing. When `VITE_WS_URL` is unset, [demoEngine.js](frontend/src/utils/demoEngine.js) runs the 20Hz Demo Mode directly in the browser.
+- **Full Stack (Vercel Frontend + Hosted Backend)**: Deploy the Python backend to a persistent host supporting WebSockets (e.g., Render via [render.yaml](render.yaml), Hugging Face Spaces Docker, or a local PC via Cloudflare Tunnel) and set `VITE_API_URL` and `VITE_WS_URL` in Vercel Environment Variables.
