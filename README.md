@@ -59,10 +59,14 @@ Mistakes are detected deterministically before phrasing so numbers are never hal
 
 ```text
 F1-ai-driver-coach/
+├── api/                             # Vercel Serverless Functions (Node.js)
+│   ├── config.js                    # Returns active LLM & ElevenLabs TTS status
+│   ├── coach.js                     # Serverless OpenAI / Gemini radio phrasing
+│   └── tts.js                       # Serverless ElevenLabs TTS audio endpoint
 ├── assets/
 │   ├── logo.png
 │   └── system-flow.jpg
-├── backend/
+├── backend/                         # Local Python FastAPI + UDP :20777 engine
 │   ├── main.py                      # FastAPI app, REST endpoints & 20Hz WebSocket loop
 │   ├── db.py                        # SQLite persistence (laps.db)
 │   ├── telemetry/
@@ -81,12 +85,11 @@ F1-ai-driver-coach/
 │   │   │   ├── LapChart.jsx         # Current vs. Best lap overlapping traces
 │   │   │   └── HistoryPage.jsx      # /history past sessions & best laps view
 │   │   └── utils/
-│   │       └── demoEngine.js        # Browser 20Hz fallback for static Vercel deploys
+│   │       └── demoEngine.js        # Browser 20Hz Demo Engine for Vercel deployment
 │   └── .env.example
 ├── .env.example
 ├── requirements.txt
-├── vercel.json
-└── render.yaml
+└── vercel.json
 ```
 
 ---
@@ -141,7 +144,15 @@ Once on track, the dashboard automatically switches from **Demo Mode** to **Live
 
 ---
 
-## Deployment
+## Deployment (Vercel Only — $0)
 
-- **Vercel Standalone (Frontend + Browser Demo Engine)**: Import the repo into [vercel.com/new](https://vercel.com/new) with Root Directory `.` — [vercel.json](vercel.json) builds `frontend/dist` and handles `/history` routing. When `VITE_WS_URL` is unset, [demoEngine.js](frontend/src/utils/demoEngine.js) runs the 20Hz Demo Mode directly in the browser.
-- **Full Stack (Vercel Frontend + Hosted Backend)**: Deploy the Python backend to a persistent host supporting WebSockets (e.g., Render via [render.yaml](render.yaml), Hugging Face Spaces Docker, or a local PC via Cloudflare Tunnel) and set `VITE_API_URL` and `VITE_WS_URL` in Vercel Environment Variables.
+1. Import your GitHub repository (`likhilliki/F1-AI-Driver-couch`) in [vercel.com/new](https://vercel.com/new).
+2. Keep **Root Directory** as `.` — [vercel.json](vercel.json) automatically builds `frontend/` into `frontend/dist`, serves `api/*.js` serverless functions, and handles `/history` SPA routing.
+3. *(Optional)* In **Vercel -> Settings -> Environment Variables**, add:
+   - `GEMINI_API_KEY` or `OPENAI_API_KEY` (for live AI radio phrasing via `/api/coach`)
+   - `ELEVENLABS_API_KEY` (for ElevenLabs voice synthesis via `/api/tts`; falls back to browser `SpeechSynthesis` if omitted)
+4. Click **Deploy**.
+
+On Vercel, the dashboard automatically runs the 20Hz Red Bull Ring Demo Engine (`1x / 2x / 4x`) in the browser, calls `/api/coach` & `/api/tts` serverless endpoints when keys are configured, and persists session history in browser `localStorage` for `/history`.
+
+*(To connect live F1 24 / F1 23 game UDP telemetry on port `20777`, run the local Python backend with `python -m backend.main`.)*

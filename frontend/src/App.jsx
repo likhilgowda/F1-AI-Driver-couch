@@ -96,7 +96,7 @@ export default function App() {
   const speakMessage = useCallback(async (text) => {
     if (!text || mutedRef.current) return;
 
-    if (elevenlabsRef.current && (API_BASE || isLocalHost)) {
+    if (elevenlabsRef.current) {
       try {
         const res = await fetch(`${API_BASE}/api/tts`, {
           method: "POST",
@@ -185,7 +185,30 @@ export default function App() {
 
         if (msg.new_coach_messages && msg.new_coach_messages.length > 0) {
           for (const cm of msg.new_coach_messages) {
-            if (cm.speak) {
+            if (
+              usingBrowserDemoRef.current &&
+              cm.eventContext &&
+              browserEngineRef.current?.llmProvider &&
+              browserEngineRef.current.llmProvider !== "deterministic"
+            ) {
+              fetch(`${API_BASE}/api/coach`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(cm.eventContext),
+              })
+                .then((r) => (r.ok ? r.json() : null))
+                .then((data) => {
+                  const finalText = data?.message || cm.message;
+                  if (data?.message) {
+                    browserEngineRef.current?.updateMessageText(cm.id, data.message);
+                    setCoachFeed([...(browserEngineRef.current?.feed || []).slice(0, 6)]);
+                  }
+                  if (cm.speak) speakMessage(finalText);
+                })
+                .catch(() => {
+                  if (cm.speak) speakMessage(cm.message);
+                });
+            } else if (cm.speak) {
               speakMessage(cm.message);
             }
           }
@@ -213,6 +236,19 @@ export default function App() {
       browserEngineRef.current = eng;
       setWsConnected(true);
       handleTelemetryPayload(eng.getInitPayload());
+      fetch(`${API_BASE}/api/config`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((cfg) => {
+          if (cfg && browserEngineRef.current) {
+            browserEngineRef.current.setServerConfig(cfg);
+            setSession((prev) => ({
+              ...prev,
+              llm_provider: cfg.llm_provider || prev.llm_provider,
+              elevenlabs_enabled: Boolean(cfg.elevenlabs_enabled),
+            }));
+          }
+        })
+        .catch(() => {});
       let lastTick = performance.now();
       demoInterval = setInterval(() => {
         const now = performance.now();

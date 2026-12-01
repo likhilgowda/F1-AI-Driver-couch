@@ -138,6 +138,23 @@ export class BrowserDemoEngine {
     this.lastVoiceTs = 0;
     this.msgId = 0;
     this.mistakes = [];
+    this.llmProvider = "deterministic";
+    this.elevenlabsEnabled = false;
+  }
+
+  setServerConfig(cfg) {
+    if (!cfg) return;
+    if (cfg.llm_provider) this.llmProvider = cfg.llm_provider;
+    if (typeof cfg.elevenlabs_enabled === "boolean") {
+      this.elevenlabsEnabled = cfg.elevenlabs_enabled;
+    }
+  }
+
+  updateMessageText(id, text) {
+    const item = this.feed.find((m) => m.id === id);
+    if (item && text) {
+      item.message = text;
+    }
   }
 
   reset(clearRef = true) {
@@ -182,8 +199,8 @@ export class BrowserDemoEngine {
       best_lap_time: this.bestLapTime,
       last_lap_time: this.lastLapTime,
       live_delta: liveDelta,
-      llm_provider: "browser-demo",
-      elevenlabs_enabled: false,
+      llm_provider: this.llmProvider,
+      elevenlabs_enabled: this.elevenlabsEnabled,
       demo_speed: this.speedMultiplier,
     };
   }
@@ -264,19 +281,28 @@ export class BrowserDemoEngine {
     }
 
     // Coaching rules on Lap 2+
-    if (this.hasReference && this.lapNumber === 2) {
-      const rulesToFire = [
-        { dist: 615, corner: 1, sev: "Warning", rule: "braking_too_early", msg: "Brake 38m later into Turn 1, too early.", detail: "T1: Braked 38m earlier than reference" },
-        { dist: 1520, corner: 3, sev: "Warning", rule: "coasting", msg: "Stop coasting in Turn 3, get on throttle sooner.", detail: "T3: Coasted 0.9s with zero throttle/brake" },
-        { dist: 2345, corner: 4, sev: "Critical", rule: "throttle_too_early", msg: "Ease throttle in Turn 4, too much steering lock.", detail: "T4: 88% throttle at 0.72 steering angle" },
-        { dist: 2875, corner: 6, sev: "Critical", rule: "braking_too_late", msg: "Turn 6, brake earlier, carrying 16 km/h too much.", detail: "T6: 96% brake, +16 km/h over reference" },
-        { dist: 3740, corner: 9, sev: "Warning", rule: "inconsistent_line", msg: "Tighten Turn 9 line, 11m wide of reference.", detail: "T9: Racing line 11.2m off reference" },
-      ];
-      for (const r of rulesToFire) {
+    if (this.hasReference && this.lapNumber >= 2) {
+      const lapRules =
+        this.lapNumber % 2 === 0
+          ? [
+              { dist: 615, corner: 1, corner_name: "Niki Lauda Kurve", sev: "Warning", rule: "braking_too_early", ref: { early_by_m: 38 }, msg: "Brake 38m later into Turn 1, too early.", detail: "T1: Braked 38m earlier than reference" },
+              { dist: 1520, corner: 3, corner_name: "Remus", sev: "Warning", rule: "coasting", ref: { coast_seconds: 0.9 }, msg: "Stop coasting in Turn 3, get on throttle sooner.", detail: "T3: Coasted 0.9s with zero throttle/brake" },
+              { dist: 2345, corner: 4, corner_name: "Schlossgold", sev: "Critical", rule: "throttle_too_early", ref: { steering: 0.72 }, msg: "Ease throttle in Turn 4, too much steering lock.", detail: "T4: 88% throttle at 0.72 steering angle" },
+              { dist: 2875, corner: 6, corner_name: "Rauch", sev: "Critical", rule: "braking_too_late", ref: { speed_excess: 16 }, msg: "Turn 6, brake earlier, carrying 16 km/h too much.", detail: "T6: 96% brake, +16 km/h over reference" },
+              { dist: 3740, corner: 9, corner_name: "Rindt", sev: "Warning", rule: "inconsistent_line", ref: { line_deviation_m: 11.2 }, msg: "Tighten Turn 9 line, 11m wide of reference.", detail: "T9: Racing line 11.2m off reference" },
+              { dist: 4190, corner: 10, corner_name: "Red Bull Mobile", sev: "Warning", rule: "bad_exit", ref: { speed_loss: 9 }, msg: "Earlier throttle Turn 10, losing 9 km/h on exit.", detail: "T10: Exit speed 9.0 km/h slower than reference" },
+            ]
+          : [
+              { dist: 860, corner: 1, corner_name: "Niki Lauda Kurve", sev: "Good", rule: "good_exit", ref: { gain_kmh: 4 }, msg: "Great exit out of Turn 1, keep pushing!", detail: "Turn 1 exit speed +4.0 km/h faster than reference." },
+              { dist: 4190, corner: 10, corner_name: "Red Bull Mobile", sev: "Good", rule: "good_exit", ref: { gain_kmh: 5 }, msg: "Strong traction out of Turn 10, good lap!", detail: "Turn 10 exit speed +5.0 km/h faster than reference." },
+            ];
+      for (const r of lapRules) {
         const key = `${this.lapNumber}_${r.corner}_${r.rule}`;
         if (!this.firedKeys.has(key) && Math.abs(this.distance - r.dist) < 35) {
           this.firedKeys.add(key);
-          this.mistakes.push({ corner: r.corner, rule: r.rule, severity: r.sev, detail: r.detail });
+          if (r.sev !== "Good") {
+            this.mistakes.push({ corner: r.corner, rule: r.rule, severity: r.sev, detail: r.detail });
+          }
           const nowMs = Date.now();
           const speak = nowMs - this.lastVoiceTs >= 8000;
           if (speak) this.lastVoiceTs = nowMs;
@@ -285,11 +311,24 @@ export class BrowserDemoEngine {
             id: this.msgId,
             timestamp: new Date().toTimeString().slice(0, 8),
             corner: r.corner,
+            corner_name: r.corner_name,
             severity: r.sev,
             rule: r.rule,
             message: r.msg,
             detail: r.detail,
             speak,
+            eventContext: {
+              corner: r.corner,
+              corner_name: r.corner_name,
+              rule: r.rule,
+              severity: r.sev,
+              speed: Number(speed.toFixed(1)),
+              brake: 0,
+              throttle: 85,
+              delta: liveDelta || 0,
+              reference: r.ref,
+              detail: r.detail,
+            },
           };
           this.feed.unshift(m);
           this.feed = this.feed.slice(0, 6);
