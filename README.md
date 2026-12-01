@@ -144,16 +144,4 @@ Once on track, the dashboard automatically switches from **Demo Mode** to **Live
 
 ---
 
-## Deployment (Vercel Only — $0)
-
-1. Import your GitHub repository (`likhilliki/F1-AI-Driver-couch`) in [vercel.com/new](https://vercel.com/new).
-2. Keep **Root Directory** as `.` — [vercel.json](vercel.json) automatically builds `frontend/` into `frontend/dist`, serves `api/*.js` serverless functions, and handles `/history` SPA routing.
-3. *(Optional)* In **Vercel -> Settings -> Environment Variables**, add:
-   - `GEMINI_API_KEY` or `OPENAI_API_KEY` (for live AI radio phrasing via `/api/coach`)
-   - `ELEVENLABS_API_KEY` (for ElevenLabs voice synthesis via `/api/tts`; falls back to browser `SpeechSynthesis` if omitted)
-4. Click **Deploy**.
-
-On Vercel, the dashboard automatically runs the 20Hz Red Bull Ring Demo Engine (`1x / 2x / 4x`) in the browser, calls `/api/coach` & `/api/tts` serverless endpoints when keys are configured, and persists session history in browser `localStorage` for `/history`.
-
-*(To connect live F1 24 / F1 23 game UDP telemetry on port `20777`, run the local Python backend with `python -m backend.main`.)*
 
