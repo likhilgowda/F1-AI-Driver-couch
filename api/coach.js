@@ -1,3 +1,22 @@
+async function parseBody(req) {
+  if (req.body && typeof req.body === "object") return req.body;
+  if (typeof req.body === "string") {
+    try {
+      return JSON.parse(req.body);
+    } catch {
+      return {};
+    }
+  }
+  try {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const raw = Buffer.concat(chunks).toString("utf8");
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
 function trimUnder12Words(text) {
   const cleaned = String(text || "")
     .replace(/["']/g, "")
@@ -14,6 +33,9 @@ function deterministicFallback(event) {
   const rule = event.rule || "";
   const corner = event.corner || 1;
   const ref = event.reference || {};
+  if (rule === "radio_check") {
+    return "Radio check loud and clear, recording Lap 1 reference.";
+  }
   if (rule === "braking_too_late") {
     return `Turn ${corner}, brake earlier, carrying ${Math.round(ref.speed_excess ?? 15)} km/h too much.`;
   }
@@ -44,7 +66,7 @@ module.exports = async function handler(req, res) {
     return;
   }
 
-  const event = req.body || {};
+  const event = await parseBody(req);
   const prompt =
     "You are an F1 race engineer talking live on team radio. " +
     "Write ONE urgent, direct coaching line strictly under 12 words. " +
@@ -60,36 +82,8 @@ module.exports = async function handler(req, res) {
     `Reference values: ${JSON.stringify(event.reference || {})}\n` +
     `Fact: ${event.detail || ""}`;
 
-  const openaiKey = (process.env.OPENAI_API_KEY || "").trim();
   const geminiKey = (process.env.GEMINI_API_KEY || "").trim();
-
-  if (openaiKey) {
-    try {
-      const r = await fetch("https://api.openai.com/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${openaiKey}`,
-        },
-        body: JSON.stringify({
-          model: "gpt-4o-mini",
-          messages: [{ role: "user", content: prompt }],
-          max_tokens: 32,
-          temperature: 0.3,
-        }),
-      });
-      if (r.ok) {
-        const data = await r.json();
-        const text = data?.choices?.[0]?.message?.content;
-        if (text && text.trim()) {
-          res.status(200).json({ message: trimUnder12Words(text), provider: "openai" });
-          return;
-        }
-      }
-    } catch {
-      // Fall through to Gemini / deterministic
-    }
-  }
+  const openaiKey = (process.env.OPENAI_API_KEY || "").trim();
 
   if (geminiKey) {
     for (const model of ["gemini-flash-lite-latest", "gemini-2.5-flash"]) {
@@ -119,8 +113,36 @@ module.exports = async function handler(req, res) {
     }
   }
 
+  if (openaiKey) {
+    try {
+      const r = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${openaiKey}`,
+        },
+        body: JSON.stringify({
+          model: "gpt-4o-mini",
+          messages: [{ role: "user", content: prompt }],
+          max_tokens: 32,
+          temperature: 0.3,
+        }),
+      });
+      if (r.ok) {
+        const data = await r.json();
+        const text = data?.choices?.[0]?.message?.content;
+        if (text && text.trim()) {
+          res.status(200).json({ message: trimUnder12Words(text), provider: "openai" });
+          return;
+        }
+      }
+    } catch {
+      // Fall through to deterministic
+    }
+  }
+
   res.status(200).json({
     message: deterministicFallback(event),
     provider: "deterministic",
   });
-}
+};

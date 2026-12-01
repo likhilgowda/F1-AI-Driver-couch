@@ -27,6 +27,8 @@ export default function CoachFeed({
   muted = false,
   elevenlabsEnabled = false,
   llmProvider = "deterministic",
+  audioBlocked = false,
+  onTestRadio,
 }) {
   const latest = messages[0] || null;
   const history = messages.slice(1, 6);
@@ -40,7 +42,7 @@ export default function CoachFeed({
             AI Race Engineer
           </h2>
         </div>
-        <div className="flex items-center gap-1.5 text-[10px] font-mono text-slate-400">
+        <div className="flex items-center gap-2 text-[10px] font-mono text-slate-400">
           {muted ? (
             <VolumeX className="w-3.5 h-3.5 text-slate-500" />
           ) : (
@@ -49,8 +51,30 @@ export default function CoachFeed({
           <span className="uppercase">{elevenlabsEnabled ? "11Labs" : "WebSpeech"}</span>
           <span className="text-slate-600">•</span>
           <span className="uppercase">{llmProvider}</span>
+          {onTestRadio && (
+            <button
+              onClick={onTestRadio}
+              className={`ml-1 px-2 py-0.5 rounded border text-[10px] font-bold uppercase transition ${
+                audioBlocked
+                  ? "bg-amber-500 text-slate-950 border-amber-400 animate-pulse"
+                  : "bg-[#1A202E] hover:bg-[#232B3D] text-slate-200 border-[#2C354A]"
+              }`}
+              title="Unlock browser audio and test Race Engineer radio"
+            >
+              {audioBlocked ? "Enable Radio" : "Test Radio"}
+            </button>
+          )}
         </div>
       </div>
+
+      {audioBlocked && !muted && (
+        <button
+          onClick={onTestRadio}
+          className="w-full mb-2.5 px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/50 text-amber-300 text-xs font-mono text-left hover:bg-amber-500/25 transition"
+        >
+          Browser blocked autoplay audio — click here to enable voice radio.
+        </button>
+      )}
 
       {/* Latest Highlighted Coaching Callout */}
       {latest ? (

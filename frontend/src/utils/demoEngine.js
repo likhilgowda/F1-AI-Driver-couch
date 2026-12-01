@@ -280,6 +280,39 @@ export class BrowserDemoEngine {
       liveDelta = Number((this.lapElapsed - refElapsed).toFixed(3));
     }
 
+    // Immediate Lap 1 radio check (~2s in) so AI + Voice activate right away
+    if (this.lapNumber === 1 && !this.firedKeys.has("1_0_radio_check") && this.distance >= 140) {
+      this.firedKeys.add("1_0_radio_check");
+      this.lastVoiceTs = Date.now();
+      this.msgId += 1;
+      const m = {
+        id: this.msgId,
+        timestamp: new Date().toTimeString().slice(0, 8),
+        corner: 1,
+        corner_name: "Pit Straight",
+        severity: "Good",
+        rule: "radio_check",
+        message: "Radio check loud and clear, recording Lap 1 reference.",
+        detail: "Recording Lap 1 baseline telemetry for all 10 corners.",
+        speak: true,
+        eventContext: {
+          corner: 1,
+          corner_name: "Pit Straight",
+          rule: "radio_check",
+          severity: "Good",
+          speed: Number(speed.toFixed(1)),
+          brake: 0,
+          throttle: 100,
+          delta: 0,
+          reference: { target_lap: "1:04.391" },
+          detail: "Recording Lap 1 baseline reference lap at Red Bull Ring.",
+        },
+      };
+      this.feed.unshift(m);
+      this.feed = this.feed.slice(0, 6);
+      newMsgs.push(m);
+    }
+
     // Coaching rules on Lap 2+
     if (this.hasReference && this.lapNumber >= 2) {
       const lapRules =

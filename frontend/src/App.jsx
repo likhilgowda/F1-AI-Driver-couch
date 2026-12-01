@@ -67,12 +67,14 @@ export default function App() {
   const [lapReport, setLapReport] = useState(null);
 
   const [muted, setMuted] = useState(false);
+  const [audioBlocked, setAudioBlocked] = useState(false);
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
 
   const elevenlabsRef = useRef(false);
   elevenlabsRef.current = Boolean(session.elevenlabs_enabled);
 
+  const pendingSpeechRef = useRef(null);
   const lastLapNumRef = useRef(1);
   const lastChartSampleDistRef = useRef(-999);
   const browserEngineRef = useRef(null);
@@ -108,11 +110,23 @@ export default function App() {
           const url = URL.createObjectURL(blob);
           const audio = new Audio(url);
           audio.onended = () => URL.revokeObjectURL(url);
-          await audio.play();
-          return;
+          try {
+            await audio.play();
+            setAudioBlocked(false);
+            return;
+          } catch (playErr) {
+            URL.revokeObjectURL(url);
+            if (playErr?.name === "NotAllowedError") {
+              pendingSpeechRef.current = text;
+              setAudioBlocked(true);
+              return;
+            }
+          }
+        } else {
+          console.warn("ElevenLabs TTS returned HTTP", res.status);
         }
-      } catch {
-        // Fallback to browser SpeechSynthesis below
+      } catch (err) {
+        console.warn("ElevenLabs TTS error, falling back to SpeechSynthesis:", err);
       }
     }
 
@@ -123,12 +137,36 @@ export default function App() {
         utter.rate = 1.12;
         utter.pitch = 0.95;
         utter.volume = 1.0;
+        utter.onerror = (e) => {
+          if (e?.error === "not-allowed") {
+            pendingSpeechRef.current = text;
+            setAudioBlocked(true);
+          }
+        };
         window.speechSynthesis.speak(utter);
       } catch {
         // Ignore browser autoplay restrictions
       }
     }
   }, []);
+
+  // Unlock browser audio/speech on first user gesture and flush any blocked speech
+  useEffect(() => {
+    const unlock = () => {
+      setAudioBlocked(false);
+      if (pendingSpeechRef.current) {
+        const txt = pendingSpeechRef.current;
+        pendingSpeechRef.current = null;
+        speakMessage(txt);
+      }
+    };
+    window.addEventListener("pointerdown", unlock, { passive: true });
+    window.addEventListener("keydown", unlock, { passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
+  }, [speakMessage]);
 
   const applyInitPayload = useCallback((data) => {
     if (!data) return;
@@ -652,6 +690,13 @@ export default function App() {
               muted={muted}
               elevenlabsEnabled={session.elevenlabs_enabled}
               llmProvider={session.llm_provider}
+              audioBlocked={audioBlocked}
+              onTestRadio={() => {
+                setAudioBlocked(false);
+                setMuted(false);
+                const latestMsg = coachFeed[0]?.message || "Radio check loud and clear, push hard!";
+                speakMessage(latestMsg);
+              }}
             />
           </div>
         </div>
