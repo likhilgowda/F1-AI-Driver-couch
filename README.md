@@ -156,3 +156,4 @@ Once on track, the dashboard automatically switches from **Demo Mode** to **Live
 On Vercel, the dashboard automatically runs the 20Hz Red Bull Ring Demo Engine (`1x / 2x / 4x`) in the browser, calls `/api/coach` & `/api/tts` serverless endpoints when keys are configured, and persists session history in browser `localStorage` for `/history`.
 
 *(To connect live F1 24 / F1 23 game UDP telemetry on port `20777`, run the local Python backend with `python -m backend.main`.)*
+
